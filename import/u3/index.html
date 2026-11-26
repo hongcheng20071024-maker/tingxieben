@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>导入：第三单元听写范围</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin:0; padding:24px 18px 60px; background:#fff; color:#111;
+         font:17px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; }
+  h1 { font-size:26px; line-height:1.35; margin:0 0 6px; }
+  .lead { margin:0 0 22px; color:#444; }
+  table { border-collapse:collapse; width:100%; font-size:15px; margin:0 0 22px; }
+  th, td { border-bottom:1px solid #e3e3e3; padding:7px 6px; text-align:left; vertical-align:top; }
+  th { font-weight:600; color:#555; font-size:13px; letter-spacing:.04em; }
+  td.num { width:34px; color:#999; font-variant-numeric:tabular-nums; }
+  td.w { white-space:nowrap; font-weight:600; }
+  .opt { display:flex; gap:10px; align-items:flex-start; margin:0 0 18px; padding:12px 0;
+         border-top:1px solid #e3e3e3; border-bottom:1px solid #e3e3e3; }
+  .opt input { width:22px; height:22px; margin-top:2px; flex:0 0 auto; }
+  .opt span { color:#333; }
+  button { display:block; width:100%; min-height:52px; font:600 17px/1.2 inherit; cursor:pointer;
+           border-radius:8px; border:1px solid #111; background:#111; color:#fff; margin:0 0 12px; }
+  button.secondary { background:#fff; color:#111; }
+  button:disabled { opacity:.45; cursor:default; }
+  #status { min-height:1.7em; margin:14px 0 0; color:#0a6b2d; }
+  #status.warn { color:#a3341a; }
+  .links { margin-top:34px; padding-top:18px; border-top:1px solid #e3e3e3; font-size:15px; }
+  .links a { color:#111; }
+  .links p { margin:6px 0; }
+  .fine { font-size:13px; color:#666; margin-top:26px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>第三单元 · 听写范围</h1>
+  <p class="lead">共 22 个词。点下面的按钮，会把这组词合并进你这台设备上的词库——原有的分组不会被删掉。</p>
+
+  <table id="preview">
+    <thead><tr><th></th><th>单词</th><th>中文</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <label class="opt">
+    <input type="checkbox" id="withDerived">
+    <span>同时加入 17 个衍生词（选练，另起一组「第三单元 · 衍生词」）</span>
+  </label>
+
+  <button id="merge">合并进我的词库</button>
+  <button id="undo" class="secondary" disabled>撤销上一次导入</button>
+
+  <p id="status"></p>
+
+  <div class="links">
+    <p><a id="openV61" href="../../v6-1/">打开听写本 v6.1 →</a></p>
+    <p><a href="../../v6/">打开听写本 v6 →</a></p>
+    <p><a href="../../">原版 →</a></p>
+  </div>
+
+  <p class="fine">导入只写本机浏览器里的词库，不上传任何内容。换设备或清理网站数据后需要重新导入。</p>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var KEY = 'listen-write-library-v1';
+  var UNDO_KEY = 'listen-write-library-v1.undo';
+  var GROUP_NAME = '第三单元';
+  var DERIVED_NAME = '第三单元 · 衍生词';
+
+  var WORDS = [
+    ['Fiction', '小说;虚构的文学作品'],
+    ['Imagination', '想象;想象力'],
+    ['imagine', '想象;设想'],
+    ['effect', '影响;效果'],
+    ['predict', '预言;预测'],
+    ['include', '包括;包含'],
+    ['criminal', '罪犯'],
+    ['creature', '创造物;生物'],
+    ['especially', '尤其;特别'],
+    ['adventure', '冒险'],
+    ['confused', '困惑的;糊涂的'],
+    ['description', '描述;叙述'],
+    ['communication', '通信;交流'],
+    ['prediction', '预言;预言的事物'],
+    ['base', '基于;把…建立在'],
+    ['appear', '出现;呈现'],
+    ['quotation', '引语;引文'],
+    ['mechanical', '机械的'],
+    ['proper', '适当的;合适的'],
+    ['insert', '插入'],
+    ['sigh', '叹气'],
+    ['vacation', '假期;休假']
+  ];
+
+  var DERIVED = [
+    ['imaginative', '有想象力的;新颖的'],
+    ['imaginary', '想象中的;虚构的'],
+    ['affect', '影响;侵袭;感染'],
+    ['side effect', '副作用'],
+    ['impact', '影响力大;后果显著'],
+    ['influence', '潜移默化地改变人;影响'],
+    ['contain', '包括;包含'],
+    ['crime', '犯罪'],
+    ['crime rate', '犯罪率'],
+    ['creation', '创造物'],
+    ['particularly', '尤其;特别'],
+    ['adventurous', '爱冒险的;惊险的'],
+    ['describe', '描述'],
+    ['prescription', '处方'],
+    ['quote', '引用'],
+    ['mechanic', '机械师'],
+    ['holiday', '假期']
+  ];
+
+  function toWords(pairs) {
+    return pairs.map(function (p) { return { word: p[0], meaning: p[1] }; });
+  }
+
+  function newId() {
+    try {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    } catch (e) {}
+    return 'g-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function readLibrary() {
+    var raw = null;
+    try { raw = localStorage.getItem(KEY); } catch (e) { throw new Error('这台设备的浏览器不允许写入本地数据，请换 Safari 再试。'); }
+    if (!raw) return { list: [], raw: null };
+    var parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { throw new Error('现有词库数据读不出来（格式异常），已停止导入以免覆盖。'); }
+    if (!Array.isArray(parsed)) throw new Error('现有词库数据格式异常，已停止导入以免覆盖。');
+    return { list: parsed, raw: raw };
+  }
+
+  function upsert(list, name, pairs) {
+    var words = toWords(pairs);
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].name === name) {
+        list[i].words = words;
+        list[i].revision = (Number(list[i].revision) || 0) + 1;
+        return list;
+      }
+    }
+    list.push({ id: newId(), name: name, words: words, revision: 1 });
+    return list;
+  }
+
+  function renderPreview() {
+    var tbody = document.querySelector('#preview tbody');
+    var html = '';
+    WORDS.forEach(function (p, i) {
+      html += '<tr><td class="num">' + (i + 1) + '</td><td class="w">' + p[0] +
+              '</td><td>' + p[1].replace(/;/g, '；') + '</td></tr>';
+    });
+    tbody.innerHTML = html;
+  }
+
+  function setStatus(text, warn) {
+    var el = document.getElementById('status');
+    el.textContent = text || '';
+    el.className = warn ? 'warn' : '';
+  }
+
+  function countGroups(list) {
+    var n = 0, w = 0;
+    list.forEach(function (g) {
+      if (g && Array.isArray(g.words) && g.words.length) { n++; w += g.words.length; }
+    });
+    return n + ' 组 · 共 ' + w + ' 词';
+  }
+
+  function refreshUndo() {
+    var has = false;
+    try { has = !!localStorage.getItem(UNDO_KEY); } catch (e) {}
+    document.getElementById('undo').disabled = !has;
+  }
+
+  document.getElementById('merge').addEventListener('click', function () {
+    var btn = this;
+    btn.disabled = true;
+    try {
+      var got = readLibrary();
+      var list = got.list.slice();
+      upsert(list, GROUP_NAME, WORDS);
+      if (document.getElementById('withDerived').checked) upsert(list, DERIVED_NAME, DERIVED);
+
+      if (got.raw !== null) {
+        try { localStorage.setItem(UNDO_KEY, got.raw); } catch (e) {}
+      } else {
+        try { localStorage.removeItem(UNDO_KEY); } catch (e) {}
+      }
+
+      localStorage.setItem(KEY, JSON.stringify(list));
+      setStatus('已导入「' + GROUP_NAME + '」' + WORDS.length + ' 词' +
+        (document.getElementById('withDerived').checked ? '，并加入「' + DERIVED_NAME + '」' + DERIVED.length + ' 词' : '') +
+        '。现在词库有 ' + countGroups(list) + '。可以点下面打开听写本了。');
+      refreshUndo();
+    } catch (e) {
+      setStatus(String(e && e.message ? e.message : e), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('undo').addEventListener('click', function () {
+    try {
+      var prev = localStorage.getItem(UNDO_KEY);
+      if (prev === null) { setStatus('没有可撤销的记录。', true); return; }
+      if (prev === '__empty__') { localStorage.removeItem(KEY); }
+      else { localStorage.setItem(KEY, prev); }
+      localStorage.removeItem(UNDO_KEY);
+      setStatus('已恢复到导入前的词库。');
+      refreshUndo();
+    } catch (e) {
+      setStatus('撤销失败：' + String(e && e.message ? e.message : e), true);
+    }
+  });
+
+  renderPreview();
+  refreshUndo();
+  // 有历史时给一句提示，避免用户以为要重来
+  try {
+    var existing = localStorage.getItem(KEY);
+    if (existing) {
+      var arr = JSON.parse(existing);
+      if (Array.isArray(arr)) setStatus('检测到本机已有词库：' + countGroups(arr) + '。导入会保留它们，只更新「' + GROUP_NAME + '」。');
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
